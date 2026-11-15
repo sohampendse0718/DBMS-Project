@@ -1,9 +1,8 @@
 "use server";
 
-import bcrypt from "bcryptjs";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import { dbMessage, sql } from "@/lib/db";
+import { dbMessage, sql, tx } from "@/lib/db";
 import { requireUser } from "@/lib/auth";
 import type { FormState } from "./auth";
 
@@ -45,16 +44,27 @@ export async function saveUser(_: FormState, form: FormData): Promise<FormState>
 
   try {
     if (id) {
-      await sql(
-        `UPDATE users SET first_name = $1, last_name = $2, email = $3, phone = $4, role = $5, is_active = $6 WHERE user_id = $7`,
-        [first, last, email, phone, role, active, id],
-      );
-      if (password) await sql("UPDATE users SET password_hash = $1 WHERE user_id = $2", [await bcrypt.hash(password, 10), id]);
+      await tx(async (q) => {
+        const [old] = await q<{ email: string; auth_id: string | null }>("SELECT email, auth_id FROM users WHERE user_id = $1 FOR UPDATE", [id]);
+        if (!old) throw Object.assign(new Error("User not found."), { code: "P0001" });
+        await q(
+          `UPDATE users SET first_name = $1, last_name = $2, email = $3, phone = $4, role = $5, is_active = $6 WHERE user_id = $7`,
+          [first, last, email, phone, role, active, id],
+        );
+        if (old.auth_id && old.email !== email) await q("SELECT public.set_auth_email($1, $2)", [old.auth_id, email]);
+        if (old.auth_id && password) await q("SELECT public.set_auth_password($1, $2)", [old.auth_id, password]);
+      });
     } else {
-      await sql(
-        `INSERT INTO users (first_name, last_name, email, phone, password_hash, role, is_active) VALUES ($1, $2, $3, $4, $5, $6, $7)`,
-        [first, last, email, phone, await bcrypt.hash(password, 10), role, active],
-      );
+      // Creates a confirmed Supabase Auth user; the trigger adds the profile row, which we then fill in
+      await tx(async (q) => {
+        const taken = await q("SELECT 1 FROM users WHERE LOWER(email) = $1", [email]);
+        if (taken.length) throw Object.assign(new Error("x"), { code: "23505", constraint: "users_email_key" });
+        const [{ id: authId }] = await q<{ id: string }>(
+          "SELECT public.create_auth_user($1, $2, jsonb_build_object('first_name', $3::text, 'last_name', $4::text, 'phone', $5::text)) AS id",
+          [email, password, first, last, phone],
+        );
+        await q(`UPDATE users SET first_name = $1, last_name = $2, phone = $3, role = $4, is_active = $5 WHERE auth_id = $6`, [first, last, phone, role, active, authId]);
+      });
     }
   } catch (e) {
     return { error: dbMessage(e) };
@@ -82,7 +92,10 @@ export async function deleteUser(form: FormData) {
   let key: "e" | "ok" = "ok";
   try {
     // orders.user_id is ON DELETE RESTRICT: a student with orders cannot be deleted
-    await sql("DELETE FROM users WHERE user_id = $1", [id]);
+    await tx(async (q) => {
+      const [row] = await q<{ auth_id: string | null }>("DELETE FROM users WHERE user_id = $1 RETURNING auth_id", [id]);
+      if (row?.auth_id) await q("SELECT public.delete_auth_user($1)", [row.auth_id]);
+    });
     msg = "User deleted.";
   } catch (e) {
     key = "e";

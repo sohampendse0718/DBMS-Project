@@ -13,7 +13,7 @@ export async function middleware(req: NextRequest) {
   const { pathname } = req.nextUrl;
   const session = await verifySession(req.cookies.get(SESSION_COOKIE)?.value);
 
-  if (pathname === "/" || pathname === "/login" || pathname === "/register") {
+  if (pathname === "/" || pathname === "/login" || pathname.startsWith("/register") || pathname === "/forgot-password") {
     if (session) return NextResponse.redirect(new URL(homeFor(session.role), req.url));
     return NextResponse.next();
   }

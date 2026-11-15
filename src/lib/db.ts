@@ -23,7 +23,10 @@ function getPool() {
     g.__canteenPool = new Pool({
       connectionString: connectionString(),
       ssl: /localhost|127\.0\.0\.1/.test(process.env.DATABASE_URL ?? "") ? false : { rejectUnauthorized: false },
-      max: Number(process.env.DB_POOL_MAX) || 5,
+      // Serverless (Vercel) runs many short-lived instances: keep each one to a single connection
+      max: Number(process.env.DB_POOL_MAX) || (process.env.VERCEL ? 1 : 5),
+      idleTimeoutMillis: 10_000,
+      connectionTimeoutMillis: 10_000,
     });
   }
   return g.__canteenPool;
@@ -37,6 +40,22 @@ export async function sql<T = Record<string, unknown>>(text: string, params: unk
 export async function sqlOne<T = Record<string, unknown>>(text: string, params: unknown[] = []): Promise<T | null> {
   const rows = await sql<T>(text, params);
   return rows[0] ?? null;
+}
+
+/** Run several statements in one transaction (all or nothing). */
+export async function tx<T>(fn: (q: <R = Record<string, unknown>>(text: string, params?: unknown[]) => Promise<R[]>) => Promise<T>): Promise<T> {
+  const client = await getPool().connect();
+  try {
+    await client.query("BEGIN");
+    const out = await fn(async (text, params = []) => (await client.query(text, params)).rows);
+    await client.query("COMMIT");
+    return out;
+  } catch (e) {
+    await client.query("ROLLBACK").catch(() => {});
+    throw e;
+  } finally {
+    client.release();
+  }
 }
 
 /** Turn a Postgres error into a message that is safe to show to users. */

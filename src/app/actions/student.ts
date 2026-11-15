@@ -1,11 +1,11 @@
 "use server";
 
-import bcrypt from "bcryptjs";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { dbMessage, sql, sqlOne } from "@/lib/db";
 import { requireUser, startSession } from "@/lib/auth";
 import type { FormState } from "./auth";
+import { authMessage, supabaseAuth } from "@/lib/supabase";
 
 // UC06 Place Order — the whole cart becomes one order inside place_order()
 export async function placeOrder(_: FormState, form: FormData): Promise<FormState> {
@@ -79,10 +79,14 @@ export async function changePassword(_: FormState, form: FormData): Promise<Form
   const current = String(form.get("current") ?? "");
   const next = String(form.get("password") ?? "");
   const confirm = String(form.get("confirm") ?? "");
-  const row = await sqlOne<{ password_hash: string }>("SELECT password_hash FROM users WHERE user_id = $1", [me.user_id]);
-  if (!row || !(await bcrypt.compare(current, row.password_hash))) return { error: "Current password is incorrect." };
   if (next.length < 8) return { error: "New password must be at least 8 characters." };
   if (next !== confirm) return { error: "New passwords do not match." };
-  await sql("UPDATE users SET password_hash = $1 WHERE user_id = $2", [await bcrypt.hash(next, 10), me.user_id]);
+  // Check the current password with Supabase Auth, then change it there
+  const sb = supabaseAuth();
+  const { data, error } = await sb.auth.signInWithPassword({ email: me.email, password: current });
+  if (error || !data.session) return { error: error?.code === "invalid_credentials" ? "Current password is incorrect." : authMessage(error) };
+  const { error: upErr } = await sb.auth.updateUser({ password: next });
+  await sb.auth.signOut().catch(() => {});
+  if (upErr) return { error: authMessage(upErr) };
   return { ok: "Password changed." };
 }
