@@ -1,0 +1,76 @@
+<!doctype html><html><head><meta charset="utf-8"><title>DCCN Expt 18</title><link rel="stylesheet" href="style.css"></head><body>
+
+<div class="top"><span>Experiment No: 18</span><span>Date: 16/11/2026</span></div>
+
+<p><b>Aim:</b> Capture and analyse ARP, ICMP, DNS, TCP, HTTP, FTP and DHCP packets using Wireshark and study their header fields and message sequences.</p>
+
+<h3>Theory:</h3>
+<p><b>Wireshark</b> is an open-source network protocol analyser. It puts the network adapter in capture mode (using Npcap on Windows), records every frame and decodes it layer by layer: Frame → Ethernet → IP → TCP/UDP → Application. Display filters (e.g. <i>dns</i>, <i>tcp.port == 8080</i>) show only the packets of interest.</p>
+<h4>1. ARP (Address Resolution Protocol):</h4>
+<p>Resolves an IPv4 address to a MAC address on the LAN. A broadcast <i>request</i> (opcode 1) asks "Who has IP? Tell IP" and the owner answers with a unicast <i>reply</i> (opcode 2).</p>
+<h4>2. ICMP:</h4>
+<p>Carries control and error messages for IP. <i>ping</i> sends Echo Request (Type 8) and receives Echo Reply (Type 0) with matching identifier and sequence numbers.</p>
+<h4>3. DNS:</h4>
+<p>Resolves domain names over UDP port 53. The query and response share a Transaction ID; flags show QR, Recursion Desired and Recursion Available; the Answer section holds A/AAAA records.</p>
+<h4>4. TCP and HTTP:</h4>
+<p>TCP sets up a connection with the 3-way handshake (SYN, SYN-ACK, ACK) and closes it with FIN/ACK. HTTP sends a request line such as <i>GET / HTTP/1.1</i> and receives a status line <i>HTTP/1.1 200 OK</i> with headers and body.</p>
+<h4>5. FTP and DHCP:</h4>
+<p>FTP uses TCP port 21 for commands (USER, PASS, LIST) and a separate data connection; credentials travel in clear text. DHCP assigns IP configuration using Discover, Offer, Request and ACK over UDP ports 68 → 67.</p>
+
+<table>
+<tr><th>Protocol</th><th>Layer</th><th>Transport / Port</th><th>Filter</th><th>Key Fields Observed</th></tr>
+<tr><td>ARP</td><td>2 (Data Link)</td><td>–</td><td>arp</td><td>Opcode 1/2, sender MAC/IP, target IP 192.168.1.49</td></tr>
+<tr><td>ICMP</td><td>3 (Network)</td><td>–</td><td>icmp</td><td>Type 8/0, id 0x0001, seq 1–6, TTL 64/114</td></tr>
+<tr><td>DNS</td><td>7 (Application)</td><td>UDP 53</td><td>dns</td><td>Txn ID 0x0004, flags 0x8180, A 104.20.23.154</td></tr>
+<tr><td>TCP</td><td>4 (Transport)</td><td>TCP 8080</td><td>tcp.stream == 68</td><td>SYN → SYN-ACK → ACK, Win 65535, FIN/ACK close</td></tr>
+<tr><td>HTTP</td><td>7 (Application)</td><td>TCP 8080</td><td>http</td><td>GET / HTTP/1.1, 200 OK, text/html, 331 B</td></tr>
+<tr><td>FTP</td><td>7 (Application)</td><td>TCP 21</td><td>ftp</td><td>220, USER demo, 331, PASS password, 230</td></tr>
+<tr><td>DHCP</td><td>7 (Application)</td><td>UDP 67/68</td><td>dhcp</td><td>Request/ACK, Txn ID 0xac550662, IP 192.168.1.49</td></tr>
+</table>
+
+<h3>REQUIREMENTS</h3>
+<ul>
+<li><b>Hardware:</b> Computer / Laptop with Wi-Fi or Ethernet connection</li>
+<li><b>Software:</b> Wireshark 4.6 with Npcap (loopback capture support)</li>
+<li><b>Tools:</b> Command Prompt (ping, nslookup, ipconfig, curl), Expt 17 Python servers</li>
+</ul>
+
+<h3>PROCEDURE</h3>
+<ol>
+<li>Started capture on the Wi-Fi adapter and the Npcap loopback adapter.</li>
+<li>Generated traffic: <i>ping</i> to the gateway and google.com, <i>ipconfig /flushdns</i> + <i>nslookup www.example.com</i>, FTP login to test.rebex.net (demo/password), <i>ipconfig /renew</i>, and HTTP/chat traffic to the Expt 17 Python servers on 127.0.0.1.</li>
+<li>Stopped the capture, applied a display filter for each protocol and examined the packet details pane.</li>
+<li>Used <i>Follow → TCP Stream</i> to view complete HTTP and chat conversations.</li>
+</ol>
+
+<h3>CAPTURE RESULTS AND ANALYSIS</h3>
+<div class="figs">
+<figure><img src="../expt18/screenshots/1_arp.jpg"><figcaption>Figure 18.1: ARP Request and Reply</figcaption></figure>
+<figure><img src="../expt18/screenshots/2_icmp.jpg"><figcaption>Figure 18.2: ICMP Echo Request / Reply (ping)</figcaption></figure>
+<figure><img src="../expt18/screenshots/3_dns.jpg"><figcaption>Figure 18.3: DNS Query and Response (www.example.com)</figcaption></figure>
+<figure><img src="../expt18/screenshots/4_tcp_handshake.jpg"><figcaption>Figure 18.4: TCP 3-Way Handshake and FIN Teardown</figcaption></figure>
+<figure><img src="../expt18/screenshots/5_http_follow_stream.jpg"><figcaption>Figure 18.5: HTTP GET and 200 OK (Follow TCP Stream)</figcaption></figure>
+<figure><img src="../expt18/screenshots/6_ftp_cleartext.jpg"><figcaption>Figure 18.6: FTP USER / PASS sent in Clear Text</figcaption></figure>
+<figure><img src="../expt18/screenshots/7_dhcp.jpg"><figcaption>Figure 18.7: DHCP Request and ACK</figcaption></figure>
+<figure><img src="../expt18/screenshots/8_chat_follow_stream.jpg"><figcaption>Figure 18.8: Chat Messages readable in TCP Stream (port 5000)</figcaption></figure>
+</div>
+
+<h3>OBSERVATIONS</h3>
+<ul>
+<li>The ARP request is broadcast while the reply is unicast to the requester.</li>
+<li>Each ICMP reply matches its request by identifier and sequence number; TTL 64 from the gateway and 114 from google.com.</li>
+<li>The TCP handshake starts with relative sequence number 0; each ACK = received Seq + 1.</li>
+<li>FTP, HTTP and chat data are fully readable in Wireshark, proving that plain-text protocols expose credentials and messages.</li>
+</ul>
+
+<h3>PRECAUTIONS</h3>
+<ul>
+<li>Capture on the correct interface (Wi-Fi/Ethernet, or Npcap loopback for 127.0.0.1 traffic).</li>
+<li>Flush the DNS cache before nslookup so a fresh query is sent.</li>
+<li>Capture only on networks you are authorised to monitor.</li>
+</ul>
+<h3>RESULT</h3>
+<p>Packets of ARP, ICMP, DNS, TCP, HTTP, FTP and DHCP were captured in Wireshark, filtered and analysed; their header fields and message sequences were verified.</p>
+<h3>Conclusion:</h3>
+<p>Wireshark reveals each protocol's header fields and message order. Plain-text protocols (HTTP, FTP, Telnet) expose data and credentials, whereas HTTPS and SSH encrypt them.</p>
+</body></html>

@@ -1,0 +1,114 @@
+<!doctype html><html><head><meta charset="utf-8"><title>DCCN Expt 17</title><link rel="stylesheet" href="style.css"></head><body>
+
+<div class="top"><span>Experiment No: 17</span><span>Date: 16/11/2026</span></div>
+
+<p><b>Aim:</b> Implement client-server applications using TCP socket programming in Python: (1) a multi-client chat server, (2) a file transfer server and client, and (3) a simple HTTP web server.</p>
+
+<h3>Theory:</h3>
+<p>A <b>socket</b> is an endpoint of two-way communication identified by an IP address and a port number. The Berkeley socket API lets programs open TCP (SOCK_STREAM, reliable, connection-oriented) or UDP (SOCK_DGRAM, connectionless) channels. In the client-server model the server waits for requests and the client initiates the connection.</p>
+<h4>1. TCP Server Life Cycle:</h4>
+<p><i>socket()</i> → <i>bind()</i> to an IP/port → <i>listen()</i> → <i>accept()</i> returns a new socket for each client → <i>recv()/send()</i> → <i>close()</i>. A client calls <i>socket()</i> → <i>connect()</i> → <i>send()/recv()</i> → <i>close()</i>. The TCP 3-way handshake happens inside connect()/accept().</p>
+<h4>2. Concurrency with Threads:</h4>
+<p>To serve many clients at once, the server starts a new thread for every accepted connection. A shared dictionary of client sockets, protected by a lock, lets the chat server broadcast a message to all other clients.</p>
+<h4>3. Application Protocols over TCP:</h4>
+<p>TCP is a byte stream, so each application defines its own message format. The file server uses text commands (<i>list, get, put</i>) followed by a size header and raw bytes; the web server parses an HTTP request line (<i>GET / HTTP/1.1</i>) and returns a status line, headers and the HTML body.</p>
+
+<table>
+<tr><th>Program</th><th>Port</th><th>Transport</th><th>Concurrency</th><th>Function</th></tr>
+<tr><td>chat_server.py / chat_client.py</td><td>5000</td><td>TCP</td><td>Thread per client</td><td>Nicknames, broadcast messages, join/leave notices</td></tr>
+<tr><td>file_server.py / file_client.py</td><td>6000</td><td>TCP</td><td>Thread per client</td><td>list, get (download), put (upload) files</td></tr>
+<tr><td>web_server.py</td><td>8080</td><td>TCP (HTTP/1.1)</td><td>Thread per request</td><td>Serves www/index.html with proper headers</td></tr>
+</table>
+
+<h3>REQUIREMENTS</h3>
+<ul>
+<li><b>Hardware:</b> Computer / Laptop with Windows, macOS or Linux</li>
+<li><b>Programming Language:</b> Python 3.x (standard library: socket, threading, os)</li>
+<li><b>Runtime:</b> Terminal / Command Prompt, Web browser or curl</li>
+</ul>
+
+<h3>IMPLEMENTATION</h3>
+<p class="sub">Chat Server Core Logic Excerpt:</p>
+<pre>def handle(conn, addr):
+    conn.sendall(b"Enter nickname: ")
+    name = conn.recv(1024).decode().strip()
+    clients[conn] = name
+    broadcast(f"*** {name} joined the chat ***\n", conn)
+    while True:
+        data = conn.recv(1024)
+        if not data or data.decode().strip() == "/quit":
+            break
+        broadcast(f"{name}: {data.decode().strip()}\n", conn)
+
+srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+srv.bind(("127.0.0.1", 5000)); srv.listen()
+while True:
+    conn, addr = srv.accept()
+    threading.Thread(target=handle, args=(conn, addr), daemon=True).start()</pre>
+<p class="sub">Web Server Response Logic (simplified):</p>
+<pre>request_line = conn.recv(4096).decode().split("\r\n")[0]   # GET / HTTP/1.1
+body = open("www/index.html", "rb").read()
+header = ("HTTP/1.1 200 OK\r\nServer: PySocketServer/1.0\r\n"
+          f"Content-Type: text/html\r\nContent-Length: {len(body)}\r\n"
+          "Connection: close\r\n\r\n")
+conn.sendall(header.encode() + body)</pre>
+
+<h3>EXECUTION RESULTS</h3>
+<div class="figs">
+<figure><pre class="term">$ python chat_server.py
+Chat server listening on 127.0.0.1:5000
+[+] Alice connected from ('127.0.0.1', 58637)
+[+] Bob connected from ('127.0.0.1', 58638)
+[-] Alice disconnected
+[-] Bob disconnected</pre><figcaption>Figure 17.1: Chat Server Log</figcaption></figure>
+<figure><pre class="term">[Client A] Enter nickname: Alice
+*** Bob joined the chat ***
+Hello everyone!
+Bob: Hi Alice, got your message
+
+[Client B] Enter nickname: Bob
+Alice: Hello everyone!
+*** Alice left the chat ***</pre><figcaption>Figure 17.2: Two Chat Clients Exchanging Messages</figcaption></figure>
+<figure><pre class="term">$ python file_server.py
+File server on 127.0.0.1:6000, sharing .\shared
+[+] ('127.0.0.1', 58639) connected
+    sent notes.txt (50 bytes)
+    received upload.txt (25 bytes)
+[-] ('127.0.0.1', 58639) disconnected</pre><figcaption>Figure 17.3: File Server Log</figcaption></figure>
+<figure><pre class="term">$ python file_client.py
+Connected. Commands: list | get &lt;file&gt; | put &lt;localfile&gt; | quit
+ftp&gt; list
+notes.txt
+ftp&gt; get notes.txt
+Downloaded 50 bytes -&gt; .\downloads\notes.txt
+ftp&gt; put upload.txt
+OK Received 25 bytes
+ftp&gt; list
+notes.txt
+upload.txt</pre><figcaption>Figure 17.4: File Client – list, get and put</figcaption></figure>
+</div>
+<div class="figs">
+<figure><pre class="term">$ python web_server.py
+Web server running at http://127.0.0.1:8080/
+127.0.0.1 - GET / HTTP/1.1</pre><figcaption>Figure 17.5: Web Server Log</figcaption></figure>
+<figure><img src="../expt18/screenshots/5_http_follow_stream.jpg"><figcaption>Figure 17.6: HTTP Request/Response served by web_server.py</figcaption></figure>
+</div>
+
+<table class="keep">
+<tr><th>Program</th><th>Test Performed</th><th>Observed Output</th><th>Status</th></tr>
+<tr><td>Chat</td><td>2 clients, send messages</td><td>Messages broadcast; join/leave shown</td><td>Success</td></tr>
+<tr><td>File Transfer</td><td>list / get / put</td><td>50 B downloaded, 25 B uploaded</td><td>Success</td></tr>
+<tr><td>Web Server</td><td>GET http://127.0.0.1:8080/</td><td>HTTP/1.1 200 OK, text/html (331 B)</td><td>Success</td></tr>
+</table>
+
+<h3>PRECAUTIONS</h3>
+<ul>
+<li>Start the server before the client, and use a free port above 1024.</li>
+<li>Use a separate thread per client so one slow client does not block the others.</li>
+<li>Always close sockets and handle <i>ConnectionResetError</i> when a client disconnects abruptly.</li>
+</ul>
+<h3>RESULT</h3>
+<p>A multi-client chat application, a file transfer application and an HTTP web server were implemented using Python TCP sockets and tested successfully on the local host.</p>
+<h3>Conclusion:</h3>
+<p>Socket programming exposes how application protocols are built on top of TCP connections; with threads, a single server can handle multiple clients concurrently.</p>
+</body></html>

@@ -1,0 +1,96 @@
+<!doctype html><html><head><meta charset="utf-8"><title>DCCN Expt 16</title><link rel="stylesheet" href="style.css"></head><body>
+
+<div class="top"><span>Experiment No: 16</span><span>Date: 16/11/2026</span></div>
+
+<p><b>Aim:</b> Configure and test Web (HTTP), FTP, Email (SMTP/POP3), DNS, DHCP and Telnet servers in Cisco Packet Tracer and verify each service from client devices.</p>
+
+<h3>Theory:</h3>
+<p>Application-layer services let clients on a network obtain addresses, resolve names, browse web pages, transfer files, exchange mail and manage devices remotely. Each service runs on a server and listens on a well-known transport port; the client sends a request and the server replies.</p>
+<h4>1. DHCP (Dynamic Host Configuration Protocol):</h4>
+<p>Automatically assigns IP address, subnet mask, default gateway and DNS server to hosts using the DORA exchange (Discover, Offer, Request, Acknowledge) over UDP ports 67/68. The server hands out addresses from a configured pool.</p>
+<h4>2. DNS (Domain Name System):</h4>
+<p>Translates human-readable domain names (www.dccn.com) into IP addresses using resource records. An <i>A record</i> maps a name to an IPv4 address. Queries use UDP port 53.</p>
+<h4>3. HTTP and FTP:</h4>
+<p>HTTP (TCP 80) delivers web pages from a web server to a browser using request/response messages. FTP (TCP 21 control, 20 data) transfers files between client and server after authenticating with a username and password.</p>
+<h4>4. Email – SMTP and POP3:</h4>
+<p>SMTP (TCP 25) pushes outgoing mail from the client to the mail server; POP3 (TCP 110) lets the recipient download mail from the server mailbox.</p>
+<h4>5. Telnet:</h4>
+<p>Telnet (TCP 23) provides a remote text terminal to a device such as a router. It is protected only by line passwords and sends everything in plain text.</p>
+
+<table>
+<tr><th>Service</th><th>Server</th><th>IP Address</th><th>Protocol / Port</th><th>Configuration</th></tr>
+<tr><td>DHCP</td><td>Server0</td><td>10.0.0.1</td><td>UDP 67/68</td><td>Pool start 10.0.0.10, GW 10.0.0.254, DNS 10.0.0.2</td></tr>
+<tr><td>DNS</td><td>Server1</td><td>10.0.0.2</td><td>UDP 53</td><td>A: www / ftp.dccn.com → 10.0.0.3, mail.dccn.com → 10.0.0.4</td></tr>
+<tr><td>HTTP + FTP</td><td>Server2</td><td>10.0.0.3</td><td>TCP 80 / 21</td><td>index.html edited; FTP user student/1234 (RWDNL)</td></tr>
+<tr><td>Email</td><td>Server3</td><td>10.0.0.4</td><td>TCP 25 / 110</td><td>Domain dccn.com; users user1, user2</td></tr>
+<tr><td>Telnet</td><td>Router0 (1941)</td><td>10.0.0.254</td><td>TCP 23</td><td>vty 0 4 password, enable secret</td></tr>
+<tr><td>Clients</td><td>PC0, PC1, Laptop0</td><td>DHCP</td><td>–</td><td>Got 10.0.0.10, .11, .12</td></tr>
+</table>
+
+<h3>REQUIREMENTS</h3>
+<ul>
+<li><b>Software:</b> Cisco Packet Tracer 9.0</li>
+<li><b>Devices:</b> 4 × Server-PT, 2 × PC-PT, 1 × Laptop-PT, 1 × 2960 Switch, 1 × 1941 Router</li>
+<li><b>Media:</b> Copper straight-through cables</li>
+</ul>
+
+<h3>PROCEDURE</h3>
+<ol>
+<li>Placed all devices and connected each to the 2960 switch with copper straight-through cables (router via Gi0/0).</li>
+<li>Assigned static IPs to servers (mask 255.0.0.0, gateway 10.0.0.254, DNS 10.0.0.2).</li>
+<li>Server0 → Services → DHCP: service On, pool from 10.0.0.10, max 50 users. DHCP turned Off on the other servers; clients set to DHCP.</li>
+<li>Server1 → DNS On; added A records for www, ftp and mail.</li>
+<li>Server2 → HTTP On, edited index.html; FTP user <i>student/1234</i> with all permissions.</li>
+<li>Server3 → SMTP/POP3 On, domain dccn.com, users user1 and user2; Email app configured on PC0 (user1) and PC1 (user2).</li>
+<li>Configured Router0 for Telnet using the CLI commands below and saved with <i>write memory</i>.</li>
+</ol>
+<p class="sub">Router0 CLI Configuration:</p>
+<pre>enable
+configure terminal
+hostname R1
+interface gigabitEthernet0/0
+ ip address 10.0.0.254 255.0.0.0
+ no shutdown
+ exit
+enable secret cisco
+line vty 0 4
+ password telnet123
+ login
+ transport input telnet
+end
+write memory</pre>
+
+<h3>SIMULATION RESULTS AND VERIFICATION</h3>
+<figure class="wide"><img src="../expt16_screenshots/01_topology.jpg"><figcaption>Figure 16.1: Network Topology – Servers, Router and Clients connected to 2960 Switch</figcaption></figure>
+<div class="figs three">
+<figure><img src="../expt16_screenshots/02_ipconfig_nslookup.jpg"><figcaption>Figure 16.2: DHCP (ipconfig) and DNS (nslookup) on PC0</figcaption></figure>
+<figure><img src="../expt16_screenshots/03_web_browser.jpg"><figcaption>Figure 16.3: HTTP – http://www.dccn.com in Web Browser</figcaption></figure>
+<figure><img src="../expt16_screenshots/04_ftp.jpg"><figcaption>Figure 16.4: FTP login as student and dir listing</figcaption></figure>
+<figure><img src="../expt16_screenshots/07_telnet.jpg"><figcaption>Figure 16.5: Telnet to Router (10.0.0.254)</figcaption></figure>
+<figure><img src="../expt16_screenshots/05_email_sent_pc0.jpg"><figcaption>Figure 16.6: Email sent from user1 (PC0)</figcaption></figure>
+<figure><img src="../expt16_screenshots/06_email_received_pc1.jpg"><figcaption>Figure 16.7: Email received by user2 (PC1)</figcaption></figure>
+</div>
+
+<div class="keep">
+<table>
+<tr><th>Test (from PC0)</th><th>Command / Action</th><th>Observed Output</th><th>Status</th></tr>
+<tr><td>DHCP</td><td>ipconfig</td><td>IP 10.0.0.10, GW 10.0.0.254</td><td>Success</td></tr>
+<tr><td>DNS</td><td>nslookup www.dccn.com</td><td>Address 10.0.0.3</td><td>Success</td></tr>
+<tr><td>HTTP</td><td>http://www.dccn.com</td><td>"DCCN Expt 16 - Web Server"</td><td>Success</td></tr>
+<tr><td>FTP</td><td>ftp ftp.dccn.com</td><td>230 Logged in, dir listed files</td><td>Success</td></tr>
+<tr><td>Email</td><td>Send / Receive</td><td>Send Success; mail received on PC1</td><td>Success</td></tr>
+<tr><td>Telnet</td><td>telnet 10.0.0.254</td><td>R1# prompt, Gi0/0 up/up</td><td>Success</td></tr>
+</table>
+</div>
+
+<h3>PRECAUTIONS</h3>
+<ul>
+<li>Only one DHCP server should be active on the LAN; disable DHCP on other servers.</li>
+<li>All servers must have static IPs and the correct DNS server address.</li>
+<li>Run <i>no shutdown</i> on the router interface and save with <i>write memory</i>.</li>
+</ul>
+<h3>RESULT</h3>
+<p>DHCP, DNS, HTTP, FTP, Email (SMTP/POP3) and Telnet services were configured in Cisco Packet Tracer and all were successfully verified from the client PCs.</p>
+<h3>Conclusion:</h3>
+<p>Network services were configured on dedicated servers and tested end-to-end; DNS name resolution enabled access to web, FTP and mail services by domain name.</p>
+</body></html>
