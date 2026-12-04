@@ -43,7 +43,8 @@ export default async function QueuePage({ searchParams }: { searchParams: Promis
   const lines = new Map<number, typeof rows>();
   for (const r of rows) lines.set(r.order_id, [...(lines.get(r.order_id) ?? []), r]);
   const isStaff = me.role === "STAFF";
-  const pendingIds = orders.filter((o) => o.status === "PENDING").map((o) => o.order_id);
+  // Track arrivals across all students, search filters, and kitchen statuses.
+  const recentOrders = await sql<{ order_id: number }>("SELECT order_id FROM orders ORDER BY order_id DESC LIMIT 64");
 
   return (
     <>
@@ -63,7 +64,7 @@ export default async function QueuePage({ searchParams }: { searchParams: Promis
             </label>
             {q && <Link href="/staff/queue" className="text-[12px] font-semibold text-brand">Clear</Link>}
           </form>
-          <QueueWatcher pendingIds={pendingIds} />
+          <QueueWatcher recentOrderIds={recentOrders.map((order) => order.order_id)} userId={me.user_id} />
           <Link href="/display" className="btn btn-ghost btn-sm">Counter TV</Link>
           <span className="inline-flex h-[38px] items-center gap-2 rounded-[10px] bg-ok px-4 text-[13px] font-semibold text-white">
             <span className="size-2 animate-pulse rounded-full bg-white" /> Live
