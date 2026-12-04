@@ -1,14 +1,19 @@
 import Link from "next/link";
 import { sql, sqlOne } from "@/lib/db";
+import { getKitchenSlaStats } from "@/lib/data";
+import { refreshAnalyticsView } from "@/app/actions/admin";
 import { addDays, dayTick, inr, shortDate, todayISO, weekdayDate } from "@/lib/format";
-import { StatCard } from "@/components/ui";
+import { Flash, StatCard } from "@/components/ui";
 import { PageTitle } from "@/components/shells";
+import { SubmitButton } from "@/components/client";
 import PrintButton from "./print-button";
 
 const TABS = [
   { k: "daily", t: "Daily Sales" },
   { k: "items", t: "Item-wise" },
   { k: "categories", t: "Category-wise" },
+  { k: "hours", t: "Peak Hours" },
+  { k: "staff", t: "Staff Workload" },
   { k: "cancelled", t: "Cancelled Orders" },
 ];
 const RANGES = [7, 14, 30];
@@ -21,8 +26,17 @@ function change(now: number, before: number) {
   return `${p >= 0 ? "+" : ""}${p}% vs previous period`;
 }
 
-// 24 Admin – Reports (UC17 / FR15): daily sales, popular items, order counts
-export default async function ReportsPage({ searchParams }: { searchParams: Promise<{ days?: string; tab?: string }> }) {
+function fmtHour(h: number) {
+  const h12 = h % 12 || 12;
+  return `${h12}:00 ${h < 12 ? "AM" : "PM"}`;
+}
+
+// 24 Admin – Reports (UC17 / FR15): materialized analytics, SLA window functions, staff workload & peak hours
+export default async function ReportsPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ days?: string; tab?: string; ok?: string; e?: string }>;
+}) {
   const sp = await searchParams;
   const days = RANGES.includes(Number(sp.days)) ? Number(sp.days) : 7;
   const tab = TABS.some((t) => t.k === sp.tab) ? sp.tab! : "daily";
@@ -32,24 +46,25 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
   const prevTo = addDays(from, -1);
 
   const totalsSql = `
-    SELECT COUNT(*) FILTER (WHERE status <> 'CANCELLED') AS orders,
-           COALESCE(SUM(total_amount) FILTER (WHERE status <> 'CANCELLED'), 0) AS revenue,
-           COUNT(*) FILTER (WHERE status = 'CANCELLED') AS cancelled
-    FROM order_summary WHERE order_time::date BETWEEN $1 AND $2`;
+    SELECT COALESCE(SUM(total_orders), 0)::int     AS orders,
+           COALESCE(SUM(revenue), 0)::numeric      AS revenue,
+           COALESCE(SUM(cancelled_orders), 0)::int AS cancelled
+    FROM mv_daily_analytics WHERE sale_date BETWEEN $1 AND $2`;
 
-  const [cur, prev, daily] = await Promise.all([
+  const [cur, prev, daily, sla] = await Promise.all([
     sqlOne<Totals>(totalsSql, [from, to]),
     sqlOne<Totals>(totalsSql, [prevFrom, prevTo]),
     sql<{ d: string; orders: number; revenue: number; cancelled: number }>(
       `SELECT g.d::date::text AS d,
-              COUNT(s.order_id) FILTER (WHERE s.status <> 'CANCELLED') AS orders,
-              COALESCE(SUM(s.total_amount) FILTER (WHERE s.status <> 'CANCELLED'), 0) AS revenue,
-              COUNT(s.order_id) FILTER (WHERE s.status = 'CANCELLED') AS cancelled
+              COALESCE(mv.total_orders, 0)     AS orders,
+              COALESCE(mv.revenue, 0)          AS revenue,
+              COALESCE(mv.cancelled_orders, 0) AS cancelled
        FROM generate_series($1::date, $2::date, INTERVAL '1 day') AS g(d)
-       LEFT JOIN order_summary s ON s.order_time::date = g.d::date
-       GROUP BY g.d ORDER BY g.d`,
+       LEFT JOIN mv_daily_analytics mv ON mv.sale_date = g.d::date
+       ORDER BY g.d`,
       [from, to],
     ),
+    getKitchenSlaStats(days),
   ]);
 
   const c = cur ?? { orders: 0, revenue: 0, cancelled: 0 };
@@ -110,6 +125,97 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
         </tbody>
       </table>
     );
+  } else if (tab === "hours") {
+    const rows = await sql<{ hr: number; orders: number; revenue: number }>(
+      `SELECT g.hr::int AS hr,
+              COUNT(s.order_id)::int AS orders,
+              COALESCE(SUM(s.total_amount), 0)::numeric AS revenue
+       FROM generate_series(8, 17) AS g(hr)
+       LEFT JOIN order_summary s
+         ON EXTRACT(HOUR FROM s.order_time)::int = g.hr
+        AND s.status <> 'CANCELLED'
+        AND s.order_time::date BETWEEN $1 AND $2
+       GROUP BY g.hr
+       ORDER BY g.hr`,
+      [from, to],
+    );
+    const maxOrders = Math.max(1, ...rows.map((r) => r.orders));
+    table = (
+      <table className="grid min-w-[640px]">
+        <thead><tr><th>Hour Window</th><th>Orders</th><th>Revenue</th><th>Demand Intensity</th></tr></thead>
+        <tbody>
+          {rows.map((r) => (
+            <tr key={r.hr}>
+              <td className="font-semibold">{fmtHour(r.hr)}</td>
+              <td>{r.orders}</td>
+              <td>{inr(r.revenue)}</td>
+              <td>
+                <div className="flex items-center gap-2">
+                  <div className="h-[7px] w-36 rounded-full bg-lane">
+                    <div
+                      className={`h-full rounded-full ${r.orders === maxOrders && r.orders > 0 ? "bg-brand" : "bg-[#f0a98a]"}`}
+                      style={{ width: `${(r.orders / maxOrders) * 100}%` }}
+                    />
+                  </div>
+                  <span className="text-[12px] text-muted">{r.orders === maxOrders && r.orders > 0 ? "Peak" : ""}</span>
+                </div>
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    );
+  } else if (tab === "staff") {
+    const rows = await sql<{
+      staff_name: string;
+      role: string;
+      handled: number;
+      completed: number;
+      revenue: number;
+      avg_prep: number | null;
+    }>(
+      `WITH prep AS (
+         SELECT h.order_id,
+                EXTRACT(EPOCH FROM (
+                  MAX(h.changed_at) FILTER (WHERE h.new_status = 'READY') -
+                  MIN(h.changed_at) FILTER (WHERE h.new_status = 'PREPARING')
+                )) / 60.0 AS prep_mins
+         FROM order_status_history h
+         GROUP BY h.order_id
+       )
+       SELECT u.first_name || ' ' || u.last_name AS staff_name,
+              u.role,
+              COUNT(s.order_id)::int AS handled,
+              COUNT(s.order_id) FILTER (WHERE s.status = 'COMPLETED')::int AS completed,
+              COALESCE(SUM(s.total_amount) FILTER (WHERE s.status <> 'CANCELLED'), 0)::numeric AS revenue,
+              ROUND(AVG(p.prep_mins) FILTER (WHERE p.prep_mins >= 0)::numeric, 1) AS avg_prep
+       FROM users u
+       LEFT JOIN order_summary s
+         ON s.handled_by = u.user_id
+        AND s.order_time::date BETWEEN $1 AND $2
+       LEFT JOIN prep p ON p.order_id = s.order_id
+       WHERE u.role IN ('STAFF', 'ADMIN')
+       GROUP BY u.user_id, u.first_name, u.last_name, u.role
+       ORDER BY handled DESC, staff_name`,
+      [from, to],
+    );
+    table = (
+      <table className="grid min-w-[640px]">
+        <thead><tr><th>Staff / Admin</th><th>Role</th><th>Handled</th><th>Completed</th><th>Revenue</th><th>Avg Prep Time</th></tr></thead>
+        <tbody>
+          {rows.map((r) => (
+            <tr key={r.staff_name}>
+              <td className="font-semibold">{r.staff_name}</td>
+              <td className="text-muted">{r.role}</td>
+              <td>{r.handled}</td>
+              <td>{r.completed}</td>
+              <td>{inr(r.revenue)}</td>
+              <td>{r.avg_prep !== null ? `${r.avg_prep} min` : "—"}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    );
   } else if (tab === "cancelled") {
     const rows = await sql<{ order_id: number; token_no: string; student_name: string; order_time: string; total_amount: number }>(
       `SELECT order_id, token_no, student_name, order_time, total_amount FROM order_summary
@@ -150,18 +256,24 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
 
   return (
     <>
-      <PageTitle title="Reports" subtitle={`Sales and order insights · ${shortDate(from)} – ${shortDate(to)} ${to.slice(0, 4)}`}>
-        <div className="flex items-center gap-2 print:hidden">
+      <PageTitle title="Reports" subtitle={`Materialized sales & SLA insights · ${shortDate(from)} – ${shortDate(to)} ${to.slice(0, 4)}`}>
+        <div className="flex flex-wrap items-center gap-2 print:hidden">
           {RANGES.map((r) => (
             <Link key={r} href={link({ days: r })} className={`rounded-[10px] px-3 py-2 text-[13px] font-semibold ${r === days ? "bg-ink text-white" : "border border-line bg-white text-muted"}`}>
               Last {r} days
             </Link>
           ))}
+          <form action={refreshAnalyticsView}>
+            <SubmitButton className="btn btn-ghost btn-md" pendingText="Refreshing…">Refresh MV</SubmitButton>
+          </form>
+          <a href={`/api/admin/reports/csv?days=${days}&tab=${tab}`} className="btn btn-ghost btn-md">Export CSV</a>
           <PrintButton />
         </div>
       </PageTitle>
 
-      <nav className="mb-5 flex gap-6 border-b border-line print:hidden">
+      {(sp.ok || sp.e) && <div className="mb-4"><Flash ok={sp.ok} error={sp.e} /></div>}
+
+      <nav className="mb-5 flex flex-wrap gap-6 border-b border-line print:hidden">
         {TABS.map((t) => (
           <Link key={t.k} href={link({ tab: t.k })} className={`-mb-px border-b-2 pb-3 text-[14px] font-semibold ${tab === t.k ? "border-brand text-brand" : "border-transparent text-muted"}`}>
             {t.t}
@@ -169,10 +281,16 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
         ))}
       </nav>
 
-      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-5">
         <StatCard label="Total Revenue" value={inr(c.revenue)} note={change(c.revenue, p.revenue)} tone={c.revenue >= p.revenue ? "ok" : "bad"} />
         <StatCard label="Total Orders" value={c.orders.toLocaleString("en-IN")} note={change(c.orders, p.orders)} tone={c.orders >= p.orders ? "ok" : "bad"} />
         <StatCard label="Avg. Order Value" value={inr(Math.round(aov))} note={change(aov, paov)} tone={aov >= paov ? "ok" : "bad"} />
+        <StatCard
+          label="Kitchen Prep SLA"
+          value={sla.avg_prep_mins !== null ? `${sla.avg_prep_mins}m` : "—"}
+          note={sla.avg_wait_mins !== null ? `Wait ${sla.avg_wait_mins}m · Median ${sla.p50_prep_mins ?? "—"}m` : "Window fn on history"}
+          tone="muted"
+        />
         <StatCard label="Cancelled" value={String(c.cancelled)} note={`${c.orders + c.cancelled ? ((c.cancelled / (c.orders + c.cancelled)) * 100).toFixed(1) : "0"}% of orders`} tone="muted" />
       </div>
 

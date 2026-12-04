@@ -5,7 +5,7 @@ import { ORDER_SELECT, type OrderRow } from "@/lib/data";
 import { inr, relDateTime } from "@/lib/format";
 import { Icon, StatusPill } from "@/components/ui";
 import { BottomNav } from "@/components/shells";
-import { AutoRefresh } from "@/components/client";
+import { LiveRefresh } from "@/components/client";
 
 const ACTIVE = ["PENDING", "PREPARING", "READY"];
 
@@ -20,7 +20,7 @@ export default async function OrdersPage({ searchParams }: { searchParams: Promi
 
   return (
     <div className="pb-24">
-      <AutoRefresh seconds={15} />
+      <LiveRefresh tables={["orders"]} fallbackSeconds={20} />
       <h1 className="px-5 pt-8 text-[22px] font-bold tracking-[-0.55px]">My Orders</h1>
       <div className="mx-5 mt-4 flex rounded-[12px] bg-lane p-1">
         <Link href="/orders" className={tabCls("all")}>All</Link>

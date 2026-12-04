@@ -3,10 +3,11 @@ import { requireUser } from "@/lib/auth";
 import { sql } from "@/lib/db";
 import { ORDER_SELECT, type OrderRow } from "@/lib/data";
 import { inr, mediumDate, time24, todayISO } from "@/lib/format";
-import { Flash, PayPill } from "@/components/ui";
+import { Flash, Icon, PayPill } from "@/components/ui";
 import { PageTitle } from "@/components/shells";
-import { AutoRefresh, SubmitButton } from "@/components/client";
+import { LiveRefresh, SubmitButton } from "@/components/client";
 import { payAndComplete, setOrderStatus } from "@/app/actions/staff";
+import QueueWatcher from "./queue-watcher";
 
 const LANES = [
   { status: "PENDING", title: "Pending", dot: "bg-warn", count: "bg-warn-soft text-warn" },
@@ -14,31 +15,62 @@ const LANES = [
   { status: "READY", title: "Ready for Pickup", dot: "bg-ok", count: "bg-ok-soft text-ok" },
 ] as const;
 
-// 15 Staff – Order Queue (UC12, UC13 / FR12, FR13) — sorted by order time, refreshes every 10 s
-export default async function QueuePage({ searchParams }: { searchParams: Promise<{ e?: string }> }) {
+// 15 Staff – Order Queue (UC12, UC13 / FR12, FR13) — sorted by order time, live DB push
+export default async function QueuePage({ searchParams }: { searchParams: Promise<{ q?: string; e?: string }> }) {
   const me = await requireUser("STAFF", "ADMIN");
-  const { e } = await searchParams;
-  const orders = await sql<OrderRow>(`${ORDER_SELECT} WHERE s.status IN ('PENDING','PREPARING','READY') ORDER BY s.order_time`);
+  const sp = await searchParams;
+  const q = (sp.q ?? "").trim();
+
+  const orders = q
+    ? await sql<OrderRow>(
+        `${ORDER_SELECT}
+         WHERE s.status IN ('PENDING','PREPARING','READY')
+           AND (s.token_no ILIKE $1 OR s.student_name ILIKE $1)
+         ORDER BY s.order_time`,
+        [`%${q}%`],
+      )
+    : await sql<OrderRow>(`${ORDER_SELECT} WHERE s.status IN ('PENDING','PREPARING','READY') ORDER BY s.order_time`);
+
   // One query for the items of every active order (no N+1)
-  const rows = await sql<{ order_id: number; item_id: number; item_name: string; quantity: number }>(
-    `SELECT oi.order_id, oi.item_id, m.item_name, oi.quantity
-     FROM order_item oi JOIN menu_item m ON m.item_id = oi.item_id
-     WHERE oi.order_id = ANY($1::int[]) ORDER BY m.item_name`,
-    [orders.map((o) => o.order_id)],
-  );
+  const rows = orders.length
+    ? await sql<{ order_id: number; item_id: number; item_name: string; quantity: number }>(
+        `SELECT oi.order_id, oi.item_id, m.item_name, oi.quantity
+         FROM order_item oi JOIN menu_item m ON m.item_id = oi.item_id
+         WHERE oi.order_id = ANY($1::int[]) ORDER BY m.item_name`,
+        [orders.map((o) => o.order_id)],
+      )
+    : [];
   const lines = new Map<number, typeof rows>();
   for (const r of rows) lines.set(r.order_id, [...(lines.get(r.order_id) ?? []), r]);
   const isStaff = me.role === "STAFF";
+  const pendingIds = orders.filter((o) => o.status === "PENDING").map((o) => o.order_id);
 
   return (
     <>
-      <AutoRefresh seconds={10} />
+      <LiveRefresh tables={["orders"]} fallbackSeconds={20} />
       <PageTitle title="Order Queue" subtitle={`${mediumDate(todayISO())}  ·  ${orders.length} active order${orders.length === 1 ? "" : "s"}`}>
-        <span className="inline-flex h-[38px] items-center gap-2 rounded-[10px] bg-ok px-4 text-[13px] font-semibold text-white">
-          <span className="size-2 animate-pulse rounded-full bg-white" /> Live
-        </span>
+        <div className="flex flex-wrap items-center gap-2.5">
+          <form action="/staff/queue" className="flex items-center gap-2">
+            <label className="flex h-[38px] w-[220px] items-center gap-2 rounded-[10px] border border-line bg-white px-3">
+              <Icon name="search" size={16} className="text-muted" />
+              <input
+                name="q"
+                defaultValue={q}
+                placeholder="Token (A-104) or student…"
+                aria-label="Filter active orders"
+                className="h-full min-w-0 flex-1 bg-transparent text-[13px] outline-none placeholder:text-faint"
+              />
+            </label>
+            {q && <Link href="/staff/queue" className="text-[12px] font-semibold text-brand">Clear</Link>}
+          </form>
+          <QueueWatcher pendingIds={pendingIds} />
+          <Link href="/display" className="btn btn-ghost btn-sm">Counter TV</Link>
+          <span className="inline-flex h-[38px] items-center gap-2 rounded-[10px] bg-ok px-4 text-[13px] font-semibold text-white">
+            <span className="size-2 animate-pulse rounded-full bg-white" /> Live
+          </span>
+        </div>
       </PageTitle>
-      {e && <div className="mb-4"><Flash error={e} /></div>}
+      {sp.e && <div className="mb-4"><Flash error={sp.e} /></div>}
 
       <div className="grid gap-4 lg:grid-cols-3">
         {LANES.map((lane) => {
@@ -62,6 +94,11 @@ export default async function QueuePage({ searchParams }: { searchParams: Promis
                     <ul className="mt-3 flex flex-col gap-1 text-[13px] font-medium">
                       {lines.get(o.order_id)?.map((l) => <li key={l.item_id}>{l.item_name} × {l.quantity}</li>)}
                     </ul>
+                    {o.special_note && (
+                      <p className="mt-2 rounded-[8px] bg-warn-soft px-2.5 py-1.5 text-[12px] font-medium text-warn">
+                        Note: {o.special_note}
+                      </p>
+                    )}
                     <div className="mt-3 flex items-center justify-between border-t border-line pt-3">
                       <span className="text-[15px] font-bold">{inr(o.total_amount)}</span>
                       <PayPill paid={o.payment_status === "PAID"} />

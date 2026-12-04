@@ -18,7 +18,7 @@ export function BottomNav() {
   const path = usePathname();
   const { count } = useCart();
   return (
-    <nav className="fixed bottom-0 left-1/2 z-30 grid h-[76px] w-full max-w-[430px] -translate-x-1/2 grid-cols-4 border-t border-line bg-white pb-2">
+    <nav className="fixed bottom-0 left-1/2 z-30 grid h-[76px] w-full max-w-[430px] -translate-x-1/2 grid-cols-4 border-t border-line bg-white pb-2 md:bottom-5 md:rounded-b-[28px]">
       {TABS.map((t) => {
         const active = t.match.test(path);
         return (
@@ -61,7 +61,7 @@ export function CartBar() {
   return (
     <Link
       href="/cart"
-      className="fixed bottom-[86px] left-1/2 z-20 flex h-[60px] w-[calc(100%-40px)] max-w-[390px] -translate-x-1/2 items-center justify-between rounded-[14px] bg-ink px-[18px] text-white shadow-lg"
+      className="fixed bottom-[86px] left-1/2 z-20 flex h-[60px] w-[calc(100%-40px)] max-w-[390px] -translate-x-1/2 items-center justify-between rounded-[14px] bg-ink px-[18px] text-white shadow-lg md:bottom-[104px]"
     >
       <span>
         <span className="block text-[12px] text-[#d9d2c8]">{count} item{count > 1 ? "s" : ""}</span>
@@ -80,6 +80,7 @@ const STAFF_NAV: NavItem[] = [
   { href: "/staff/queue", label: "Order Queue", icon: "queue" },
   { href: "/staff/menu", label: "Menu Items", icon: "utensils" },
   { href: "/staff/completed", label: "Completed Orders", icon: "check" },
+  { href: "/display", label: "Counter TV Board", icon: "bowl" },
   { href: "/staff/profile", label: "Profile", icon: "user" },
 ];
 
@@ -88,6 +89,7 @@ const ADMIN_NAV: NavItem[] = [
   { href: "/admin/users", label: "Users", icon: "users" },
   { href: "/admin/categories", label: "Categories", icon: "tag" },
   { href: "/admin/reports", label: "Reports", icon: "chart" },
+  { href: "/admin/db-inspector", label: "DB Inspector", icon: "lock" },
   { href: "/admin/settings", label: "Settings", icon: "sliders" },
 ];
 
@@ -95,6 +97,7 @@ const ADMIN_NAV: NavItem[] = [
 const ADMIN_EXTRA: NavItem[] = [
   { href: "/staff/queue", label: "Order Queue", icon: "queue" },
   { href: "/staff/menu", label: "Menu Items", icon: "utensils" },
+  { href: "/display", label: "Counter TV Board", icon: "bowl" },
 ];
 
 export function PanelShell({

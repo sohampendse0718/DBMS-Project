@@ -35,24 +35,35 @@ INSERT INTO category (category_name, description) VALUES
 ('Combos',    'Value meals for break')
 ON CONFLICT (category_name) DO NOTHING;
 
+-- ---------- PICKUP SLOTS ----------
+INSERT INTO pickup_slot (slot_time, label, max_orders) VALUES
+  ('10:45'::TIME, '10:45 AM',         25),
+  ('11:00'::TIME, '11:00 AM',         25),
+  ('11:15'::TIME, '11:15 AM',         25),
+  ('13:00'::TIME, '1:00 PM (Lunch)',  35),
+  ('13:15'::TIME, '1:15 PM (Lunch)',  35),
+  ('13:30'::TIME, '1:30 PM (Lunch)',  35),
+  ('16:00'::TIME, '4:00 PM',          25)
+ON CONFLICT (slot_time) DO NOTHING;
+
 -- ---------- MENU_ITEM ----------
-INSERT INTO menu_item (item_name, description, price, is_veg, is_available, category_id)
-SELECT v.item_name, v.description, v.price, v.is_veg, TRUE, c.category_id
+INSERT INTO menu_item (item_name, description, price, is_veg, is_available, prep_mins, category_id)
+SELECT v.item_name, v.description, v.price, v.is_veg, TRUE, v.prep_mins, c.category_id
 FROM (VALUES
-  ('Samosa (2 pcs)',      'With green chutney',                               20.00, TRUE,  'Snacks'),
-  ('Vada Pav',            'Spicy potato vada in pav',                         18.00, TRUE,  'Snacks'),
-  ('Paneer Roll',         'Soft roll stuffed with spiced paneer and veggies', 40.00, TRUE,  'Snacks'),
-  ('Masala Chai',         'Hot ginger-cardamom tea',                          12.00, TRUE,  'Beverages'),
-  ('Lemon Tea',           'Black tea with fresh lemon',                       15.00, TRUE,  'Beverages'),
-  ('Cold Coffee',         'Chilled coffee with milk and ice cream',           35.00, TRUE,  'Beverages'),
-  ('Iced Tea',            'Chilled peach iced tea',                           25.00, TRUE,  'Beverages'),
-  ('Veg Thali',           '2 chapatis, steamed rice, dal, seasonal sabzi, salad and pickle', 70.00, TRUE, 'Meals'),
-  ('Chicken Biryani',     'Dum biryani with raita',                           90.00, FALSE, 'Meals'),
-  ('Kanda Poha',          'Flattened rice with onion and peanuts',            25.00, TRUE,  'Breakfast'),
-  ('Idli Sambar (3 pcs)', 'Steamed idli with sambar and chutney',             30.00, TRUE,  'Breakfast'),
-  ('Gulab Jamun (2 pcs)', 'Warm syrup-soaked dumplings',                      30.00, TRUE,  'Desserts'),
-  ('Chai + Bun Maska',    'Tea with buttered bun',                            30.00, TRUE,  'Combos')
-) AS v(item_name, description, price, is_veg, cat)
+  ('Samosa (2 pcs)',      'With green chutney',                               20.00, TRUE,  4,  'Snacks'),
+  ('Vada Pav',            'Spicy potato vada in pav',                         18.00, TRUE,  4,  'Snacks'),
+  ('Paneer Roll',         'Soft roll stuffed with spiced paneer and veggies', 40.00, TRUE,  10, 'Snacks'),
+  ('Masala Chai',         'Hot ginger-cardamom tea',                          12.00, TRUE,  4,  'Beverages'),
+  ('Lemon Tea',           'Black tea with fresh lemon',                       15.00, TRUE,  4,  'Beverages'),
+  ('Cold Coffee',         'Chilled coffee with milk and ice cream',           35.00, TRUE,  6,  'Beverages'),
+  ('Iced Tea',            'Chilled peach iced tea',                           25.00, TRUE,  6,  'Beverages'),
+  ('Veg Thali',           '2 chapatis, steamed rice, dal, seasonal sabzi, salad and pickle', 70.00, TRUE, 10, 'Meals'),
+  ('Chicken Biryani',     'Dum biryani with raita',                           90.00, FALSE, 12, 'Meals'),
+  ('Kanda Poha',          'Flattened rice with onion and peanuts',            25.00, TRUE,  4,  'Breakfast'),
+  ('Idli Sambar (3 pcs)', 'Steamed idli with sambar and chutney',             30.00, TRUE,  6,  'Breakfast'),
+  ('Gulab Jamun (2 pcs)', 'Warm syrup-soaked dumplings',                      30.00, TRUE,  6,  'Desserts'),
+  ('Chai + Bun Maska',    'Tea with buttered bun',                            30.00, TRUE,  6,  'Combos')
+) AS v(item_name, description, price, is_veg, prep_mins, cat)
 JOIN category c ON c.category_name = v.cat
 WHERE NOT EXISTS (SELECT 1 FROM menu_item m WHERE m.item_name = v.item_name);
 
@@ -102,6 +113,15 @@ BEGIN
         INSERT INTO order_item (order_id, item_id, quantity, unit_price)
         VALUES (v_order, k, 1 + floor(random() * 2)::INT, 0);   -- price set by trigger
       END LOOP;
+
+      IF v_status = 'COMPLETED' THEN
+        DELETE FROM order_status_history WHERE order_id = v_order;
+        INSERT INTO order_status_history (order_id, old_status, new_status, changed_by, changed_at) VALUES
+          (v_order, NULL,        'PENDING',   v_student, v_time),
+          (v_order, 'PENDING',   'PREPARING', v_staff,   v_time + INTERVAL '3 minutes'),
+          (v_order, 'PREPARING', 'READY',     v_staff,   v_time + INTERVAL '9 minutes'),
+          (v_order, 'READY',     'COMPLETED', v_staff,   v_time + INTERVAL '14 minutes');
+      END IF;
     END LOOP;
   END LOOP;
 END $$;
@@ -109,3 +129,11 @@ END $$;
 -- Two items shown as Out of Stock in the wireframes
 UPDATE menu_item SET is_available = FALSE
 WHERE item_name IN ('Iced Tea', 'Gulab Jamun (2 pcs)');
+
+-- Starter daily stock quotas (set after historical sample orders)
+UPDATE menu_item SET daily_stock = 35 WHERE item_name = 'Samosa (2 pcs)'  AND daily_stock IS NULL;
+UPDATE menu_item SET daily_stock = 20 WHERE item_name = 'Veg Thali'       AND daily_stock IS NULL;
+UPDATE menu_item SET daily_stock = 15 WHERE item_name = 'Chicken Biryani' AND daily_stock IS NULL;
+UPDATE menu_item SET daily_stock = 5  WHERE item_name = 'Paneer Roll'     AND daily_stock IS NULL;
+
+REFRESH MATERIALIZED VIEW mv_daily_analytics;

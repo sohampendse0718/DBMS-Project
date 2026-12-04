@@ -5,7 +5,7 @@ import { sqlOne } from "@/lib/db";
 import { getOrder, getOrderLines } from "@/lib/data";
 import { STATUS_LABEL, inr, relDateTime, time12, type OrderStatus } from "@/lib/format";
 import { Flash, PayPill, StatusPill } from "@/components/ui";
-import { SubmitButton } from "@/components/client";
+import { LiveRefresh, SubmitButton } from "@/components/client";
 import { markPaid, setOrderStatus } from "@/app/actions/staff";
 
 const FLOW: OrderStatus[] = ["PENDING", "PREPARING", "READY", "COMPLETED"];
@@ -33,6 +33,7 @@ export default async function StaffOrderPage({ params, searchParams }: { params:
 
   return (
     <div className="max-w-[1000px]">
+      <LiveRefresh tables={["orders"]} orderId={o.order_id} fallbackSeconds={20} />
       <Link href="/staff/queue" className="text-[13px] font-semibold text-brand">← Back to Order Queue</Link>
       <div className="mt-2 flex flex-wrap items-center gap-3">
         <h1 className="text-[26px] font-bold tracking-[-0.65px]">Order {o.token_no}</h1>
@@ -42,6 +43,11 @@ export default async function StaffOrderPage({ params, searchParams }: { params:
         Placed {relDateTime(o.order_time)} by {o.student_name} ({student?.email}{student?.phone ? `, ${student.phone}` : ""}) · Pickup: {o.pickup_time ? time12(o.pickup_time) : "ASAP"}
         {o.handled_by_name ? ` · Handled by ${o.handled_by_name}` : ""}
       </p>
+      {o.special_note && (
+        <div className="mt-3 rounded-[10px] bg-warn-soft px-3.5 py-2 text-[13px] font-medium text-warn">
+          Kitchen note: {o.special_note}
+        </div>
+      )}
       {e && <div className="mt-4"><Flash error={e} /></div>}
 
       <div className="mt-6 grid items-start gap-5 lg:grid-cols-[1fr_340px]">

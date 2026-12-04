@@ -77,18 +77,23 @@ export default async function MenuManagement({
       <div className="card overflow-x-auto">
         <table className="grid min-w-[760px]">
           <thead>
-            <tr><th className="w-[60px]"></th><th>Item</th><th>Category</th><th>Price</th><th>Type</th><th>Available</th><th>Actions</th></tr>
+            <tr><th className="w-[60px]"></th><th>Item</th><th>Category</th><th>Price</th><th>Stock / Prep</th><th>Type</th><th>Available</th><th>Actions</th></tr>
           </thead>
           <tbody>
             {items.length === 0 && (
-              <tr><td colSpan={7} className="py-10 text-center text-muted">No items match these filters.</td></tr>
+              <tr><td colSpan={8} className="py-10 text-center text-muted">No items match these filters.</td></tr>
             )}
             {items.map((i) => (
               <tr key={i.item_id}>
-                <td className="!py-2"><FoodThumb name={i.item_name} size={36} radius={8} /></td>
-                <td>{i.item_name}</td>
+                <td className="!py-2"><FoodThumb name={i.item_name} imageUrl={i.image_url} size={36} radius={8} /></td>
+                <td className="font-medium">{i.item_name}</td>
                 <td>{i.category_name}</td>
                 <td>{inr(i.price)}</td>
+                <td className="text-[12px] text-muted">
+                  {i.daily_stock !== null ? (
+                    <span className={i.daily_stock <= 5 ? "font-semibold text-warn" : ""}>{i.daily_stock} left</span>
+                  ) : "∞"} · ~{i.prep_mins}m
+                </td>
                 <td><TypePill veg={i.is_veg} /></td>
                 <td>
                   <form action={toggleAvailability}>

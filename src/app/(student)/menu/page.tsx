@@ -1,22 +1,24 @@
 import Link from "next/link";
 import { requireUser } from "@/lib/auth";
-import { getCategories, getMenu } from "@/lib/data";
+import { getCanteenSettings, getCategories, getMenu } from "@/lib/data";
 import { sql } from "@/lib/db";
 import { inr } from "@/lib/format";
 import { Avatar, FoodThumb, Icon, VegMark } from "@/components/ui";
 import { AddButton } from "@/components/cart";
 import { BottomNav, CartBar } from "@/components/shells";
+import { LiveRefresh } from "@/components/client";
 
 // 04 Home – Menu (UC03 / FR3)
 export default async function MenuPage({ searchParams }: { searchParams: Promise<{ cat?: string }> }) {
   const me = await requireUser("STUDENT");
   const { cat } = await searchParams;
-  const [items, categories, popular] = await Promise.all([
+  const [items, categories, popular, settings] = await Promise.all([
     getMenu(),
     getCategories(),
     sql<{ item_id: number }>(
       `SELECT item_id FROM popular_items ORDER BY total_qty DESC LIMIT 5`,
     ),
+    getCanteenSettings(),
   ]);
 
   const catId = cat ? Number(cat) : null;
@@ -31,6 +33,7 @@ export default async function MenuPage({ searchParams }: { searchParams: Promise
 
   return (
     <div className="pb-[170px]">
+      <LiveRefresh tables={["menu_item", "canteen_settings"]} fallbackSeconds={30} />
       <header className="flex items-start justify-between px-5 pt-8">
         <div>
           <h1 className="text-[22px] font-bold tracking-[-0.55px]">Hi, {me.first_name}</h1>
@@ -46,10 +49,10 @@ export default async function MenuPage({ searchParams }: { searchParams: Promise
         Search samosa, chai, thali…
       </Link>
 
-      <div className="relative mx-5 mt-[14px] flex h-[92px] overflow-hidden rounded-[16px] bg-brand">
+      <div className={`relative mx-5 mt-[14px] flex h-[92px] overflow-hidden rounded-[16px] ${settings.is_accepting_orders ? "bg-brand" : "bg-ink"}`}>
         <div className="flex flex-1 flex-col justify-center pl-[18px]">
-          <p className="text-[17px] font-bold text-white">Short break soon?</p>
-          <p className="mt-1 text-[13px] text-brand-tint">Order now and pick up in ~10 min</p>
+          <p className="text-[17px] font-bold text-white">{settings.is_accepting_orders ? "Short break soon?" : "Pre-orders paused"}</p>
+          <p className="mt-1 text-[13px] text-brand-tint">{settings.is_accepting_orders ? settings.banner_message : "Check back shortly when the counter reopens"}</p>
         </div>
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img src="/food/samosa.png" alt="" className="h-full w-[120px] object-cover" />
@@ -74,16 +77,27 @@ export default async function MenuPage({ searchParams }: { searchParams: Promise
         {list.map((i) => (
           <li key={i.item_id} className={`card flex gap-3 p-3 ${i.is_available ? "" : "opacity-60"}`}>
             <Link href={`/menu/${i.item_id}`} className="shrink-0">
-              <FoodThumb name={i.item_name} />
+              <FoodThumb name={i.item_name} imageUrl={i.image_url} />
             </Link>
             <div className="flex min-w-0 flex-1 flex-col">
               <Link href={`/menu/${i.item_id}`} className="flex items-center gap-1.5">
                 <VegMark veg={i.is_veg} />
                 <span className="truncate text-[15px] font-semibold">{i.item_name}</span>
+                {(rank.get(i.item_id) ?? 99) < 3 && (
+                  <span className="pill ml-auto shrink-0 bg-brand-soft px-2 text-[10px] text-brand">
+                    #{(rank.get(i.item_id) ?? 0) + 1} Popular
+                  </span>
+                )}
               </Link>
               <p className="mt-1 line-clamp-1 text-[12px] text-muted">{i.description}</p>
               <div className="mt-auto flex items-center justify-between pt-2">
-                <span className="text-[15px] font-bold">{inr(i.price)}</span>
+                <div className="flex items-center gap-2">
+                  <span className="text-[15px] font-bold">{inr(i.price)}</span>
+                  <span className="text-[11px] text-muted">~{i.prep_mins}m</span>
+                  {i.is_available && i.daily_stock !== null && i.daily_stock <= 8 && (
+                    <span className="text-[11px] font-semibold text-warn">{i.daily_stock} left</span>
+                  )}
+                </div>
                 <AddButton item={i} wide />
               </div>
             </div>

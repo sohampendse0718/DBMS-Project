@@ -23,21 +23,26 @@ export async function placeOrder(_: FormState, form: FormData): Promise<FormStat
 
   const pickup = String(form.get("pickup") ?? "");
   const pickupTime = /^\d{2}:\d{2}$/.test(pickup) ? pickup : null; // null = ASAP
+  const rawSlotId = Number(form.get("slot_id"));
+  const slotId = Number.isInteger(rawSlotId) && rawSlotId > 0 ? rawSlotId : null;
+  const note = String(form.get("special_note") ?? "").trim().slice(0, 140) || null;
 
   let order;
   try {
     order = await sqlOne<{ order_id: number; token_no: string }>(
-      "SELECT * FROM place_order($1, $2::time, $3::jsonb)",
-      [me.user_id, pickupTime, JSON.stringify(items)],
+      "SELECT * FROM place_order($1, $2::time, $3::jsonb, $4, $5)",
+      [me.user_id, slotId ? null : pickupTime, JSON.stringify(items), note, slotId],
     );
   } catch (e) {
     return { error: dbMessage(e) };
   }
   revalidatePath("/orders");
+  revalidatePath("/menu");
+  revalidatePath("/staff/queue");
   redirect(`/orders/${order!.order_id}/placed`);
 }
 
-// UC09 Cancel Order — only while Pending (also enforced by trg_order_status)
+// UC09 Cancel Order — only while Pending (also enforced by trg_order_status; restores stock)
 export async function cancelOrder(form: FormData) {
   const me = await requireUser("STUDENT");
   const id = Number(form.get("order_id"));
@@ -53,6 +58,8 @@ export async function cancelOrder(form: FormData) {
     error = dbMessage(e);
   }
   revalidatePath("/orders");
+  revalidatePath("/menu");
+  revalidatePath("/staff/queue");
   redirect(error ? `/orders/${id}/details?e=${encodeURIComponent(error)}` : `/orders/${id}/details?ok=cancelled`);
 }
 
@@ -80,13 +87,21 @@ export async function changePassword(_: FormState, form: FormData): Promise<Form
   const next = String(form.get("password") ?? "");
   const confirm = String(form.get("confirm") ?? "");
   if (next.length < 8) return { error: "New password must be at least 8 characters." };
+  if (next === current) return { error: "New password must be different from the old one." };
   if (next !== confirm) return { error: "New passwords do not match." };
-  // Check the current password with Supabase Auth, then change it there
+
   const sb = supabaseAuth();
   const { data, error } = await sb.auth.signInWithPassword({ email: me.email, password: current });
-  if (error || !data.session) return { error: error?.code === "invalid_credentials" ? "Current password is incorrect." : authMessage(error) };
-  const { error: upErr } = await sb.auth.updateUser({ password: next });
+  if (error || !data.session || !data.user) {
+    return { error: error?.code === "invalid_credentials" ? "Current password is incorrect." : authMessage(error) };
+  }
+
+  // Update password cleanly via SECURITY DEFINER helper after Supabase verified current password
+  try {
+    await sql("SELECT public.set_auth_password($1, $2)", [data.user.id, next]);
+  } catch (e) {
+    return { error: dbMessage(e) };
+  }
   await sb.auth.signOut().catch(() => {});
-  if (upErr) return { error: authMessage(upErr) };
   return { ok: "Password changed." };
 }

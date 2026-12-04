@@ -1,22 +1,22 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { requireUser } from "@/lib/auth";
-import { getOrder } from "@/lib/data";
+import { getOrder, getOrderQueueEta } from "@/lib/data";
 import { inr, time12 } from "@/lib/format";
 import { StatusPill } from "@/components/ui";
 import { BottomNav, MobileHeader } from "@/components/shells";
-import { AutoRefresh } from "@/components/client";
+import { LiveRefresh } from "@/components/client";
 
 const ORDER = ["PENDING", "PREPARING", "READY", "COMPLETED"];
 
-// 10 Order Status (UC07 / FR7) — refreshes itself while the order is active
+// 10 Order Status (UC07 / FR7) — real-time push via PostgreSQL LISTEN/NOTIFY
 export default async function OrderStatusPage({ params }: { params: Promise<{ id: string }> }) {
   const me = await requireUser("STUDENT");
   const { id } = await params;
   const o = await getOrder(Number(id) || 0);
   if (!o || o.user_id !== me.user_id) notFound();
-
   const idx = ORDER.indexOf(o.status); // -1 when cancelled
+  const eta = idx >= 0 && idx < 2 ? await getOrderQueueEta(o.order_id) : null;
   const steps = [
     { title: "Order Placed", sub: time12(o.order_time), done: true },
     { title: "Accepted by Canteen", sub: idx >= 1 ? "The kitchen has your order" : "Waiting for the canteen to accept", done: idx >= 1, current: idx === 0 },
@@ -27,7 +27,7 @@ export default async function OrderStatusPage({ params }: { params: Promise<{ id
 
   return (
     <div className="pb-28">
-      {idx >= 0 && idx < 3 && <AutoRefresh seconds={8} />}
+      {idx >= 0 && idx < 3 && <LiveRefresh tables={["orders"]} orderId={o.order_id} fallbackSeconds={15} />}
       <MobileHeader title="Order Status" back="/orders" />
 
       <div className="card mx-5 flex items-center justify-between p-4">
@@ -35,7 +35,14 @@ export default async function OrderStatusPage({ params }: { params: Promise<{ id
           <p className="text-[12px] text-muted">Token</p>
           <p className="text-[28px] font-bold tracking-[-0.5px] text-brand">{o.token_no}</p>
         </div>
-        <StatusPill status={o.status} />
+        <div className="text-right">
+          <StatusPill status={o.status} />
+          {eta && (
+            <p className="mt-1.5 text-[11px] font-semibold text-muted">
+              ~{eta.estimated_mins} min · {eta.orders_ahead === 0 ? "Next up" : `${eta.orders_ahead} ahead`}
+            </p>
+          )}
+        </div>
       </div>
 
       {o.status === "CANCELLED" ? (

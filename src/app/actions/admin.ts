@@ -142,3 +142,69 @@ export async function deleteCategory(form: FormData) {
   revalidatePath("/admin/categories");
   redirect(url);
 }
+
+/* ---------------- Canteen Settings, Slots & Analytics ---------------- */
+
+export async function saveCanteenSettings(_: FormState, form: FormData): Promise<FormState> {
+  await requireUser("ADMIN");
+  const accepting = form.get("is_accepting_orders") === "on";
+  const maxActive = Number(form.get("max_active_orders_per_student"));
+  const defaultPrep = Number(form.get("default_prep_mins"));
+  const banner = String(form.get("banner_message") ?? "").trim().slice(0, 160) || "Order now and pick up in ~10 min";
+
+  if (!Number.isInteger(maxActive) || maxActive < 1 || maxActive > 20) {
+    return { error: "Max active orders per student must be between 1 and 20." };
+  }
+  if (!Number.isInteger(defaultPrep) || defaultPrep < 1 || defaultPrep > 120) {
+    return { error: "Default prep time must be between 1 and 120 minutes." };
+  }
+
+  try {
+    await sql(
+      `UPDATE canteen_settings
+          SET is_accepting_orders = $1,
+              max_active_orders_per_student = $2,
+              default_prep_mins = $3,
+              banner_message = $4,
+              updated_at = CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Kolkata'
+        WHERE id = 1`,
+      [accepting, maxActive, defaultPrep, banner],
+    );
+  } catch (e) {
+    return { error: dbMessage(e) };
+  }
+  revalidatePath("/admin/settings");
+  revalidatePath("/menu");
+  revalidatePath("/checkout");
+  revalidatePath("/");
+  return { ok: "Canteen settings saved." };
+}
+
+export async function togglePickupSlot(form: FormData) {
+  await requireUser("ADMIN");
+  const id = Number(form.get("slot_id"));
+  await sql("UPDATE pickup_slot SET is_active = NOT is_active WHERE slot_id = $1", [id]);
+  revalidatePath("/admin/settings");
+  revalidatePath("/checkout");
+  redirect("/admin/settings?ok=" + encodeURIComponent("Pickup slot updated."));
+}
+
+export async function updateSlotCapacity(form: FormData) {
+  await requireUser("ADMIN");
+  const id = Number(form.get("slot_id"));
+  const maxOrders = Number(form.get("max_orders"));
+  if (!Number.isInteger(maxOrders) || maxOrders < 1 || maxOrders > 500) {
+    redirect("/admin/settings?e=" + encodeURIComponent("Slot capacity must be between 1 and 500."));
+  }
+  await sql("UPDATE pickup_slot SET max_orders = $1 WHERE slot_id = $2", [maxOrders, id]);
+  revalidatePath("/admin/settings");
+  revalidatePath("/checkout");
+  redirect("/admin/settings?ok=" + encodeURIComponent("Slot capacity updated."));
+}
+
+export async function refreshAnalyticsView() {
+  await requireUser("ADMIN");
+  await sql("REFRESH MATERIALIZED VIEW CONCURRENTLY mv_daily_analytics");
+  revalidatePath("/admin/reports");
+  redirect("/admin/reports?ok=" + encodeURIComponent("Materialized analytics refreshed."));
+}

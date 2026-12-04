@@ -24,8 +24,8 @@ export function BrandMark({ size = 38 }: { size?: number }) {
   );
 }
 
-export function FoodThumb({ name, size = 72, radius = 10 }: { name: string; size?: number; radius?: number }) {
-  const src = foodImage(name);
+export function FoodThumb({ name, imageUrl, size = 72, radius = 10 }: { name: string; imageUrl?: string | null; size?: number; radius?: number }) {
+  const src = foodImage(name, imageUrl);
   if (src)
     // eslint-disable-next-line @next/next/no-img-element
     return <img src={src} alt="" className="shrink-0 object-cover" style={{ width: size, height: size, borderRadius: radius }} />;

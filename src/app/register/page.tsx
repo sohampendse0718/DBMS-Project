@@ -10,8 +10,9 @@ import { MobileHeader } from "@/components/shells";
 export default function RegisterPage() {
   const [state, action, pending] = useActionState(register, undefined);
   return (
-    <main className="mx-auto min-h-screen max-w-[430px] pb-8">
-      <MobileHeader title="Create Account" back="/login" />
+    <div className="min-h-screen md:flex md:items-center md:justify-center md:bg-[#efe8de] md:px-4 md:py-8">
+      <main className="mx-auto min-h-screen w-full max-w-[430px] pb-8 md:min-h-0 md:overflow-hidden md:rounded-[24px] md:border md:border-line md:bg-white md:pb-8 md:shadow-sm">
+        <MobileHeader title="Create Account" back="/login" />
       <form action={action} className="flex flex-col gap-4 px-5 pt-2">
         <Flash error={state?.error} />
         <div className="grid grid-cols-2 gap-3">
@@ -50,5 +51,6 @@ export default function RegisterPage() {
         </p>
       </form>
     </main>
+    </div>
   );
 }

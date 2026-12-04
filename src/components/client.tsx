@@ -28,14 +28,50 @@ export function SubmitButton({
   );
 }
 
-/** Re-fetches server data every few seconds (live order queue / status). */
-export function AutoRefresh({ seconds = 10 }: { seconds?: number }) {
+/**
+ * Real-time DB Push via PostgreSQL LISTEN/NOTIFY (SSE) with a gentle fallback timer.
+ * Replaces polling-only refresh so updates land in <100ms when Postgres fires NOTIFY.
+ */
+export function LiveRefresh({
+  tables = ["orders"],
+  orderId,
+  fallbackSeconds = 25,
+}: {
+  tables?: ("orders" | "menu_item" | "canteen_settings")[];
+  orderId?: number;
+  fallbackSeconds?: number;
+}) {
   const router = useRouter();
+  const tablesKey = tables.join(",");
+
   useEffect(() => {
-    const id = setInterval(() => router.refresh(), seconds * 1000);
-    return () => clearInterval(id);
-  }, [router, seconds]);
+    const qs = new URLSearchParams({ tables: tablesKey });
+    if (orderId) qs.set("orderId", String(orderId));
+
+    const es = new EventSource(`/api/events?${qs.toString()}`);
+    let timer: ReturnType<typeof setTimeout> | null = null;
+
+    const trigger = () => {
+      if (timer) clearTimeout(timer);
+      timer = setTimeout(() => router.refresh(), 80);
+    };
+
+    es.addEventListener("db", trigger);
+
+    const fallback = setInterval(() => router.refresh(), fallbackSeconds * 1000);
+    return () => {
+      if (timer) clearTimeout(timer);
+      clearInterval(fallback);
+      es.close();
+    };
+  }, [router, tablesKey, orderId, fallbackSeconds]);
+
   return null;
+}
+
+/** Kept for backward compatibility; uses LiveRefresh under the hood. */
+export function AutoRefresh({ seconds = 20 }: { seconds?: number }) {
+  return <LiveRefresh fallbackSeconds={seconds} />;
 }
 
 /** Submits its form as soon as the <select> changes. */

@@ -4,9 +4,26 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useState } 
 
 /**
  * The cart is temporary session data (Requirement doc §9) — it lives in the
- * browser until the order is placed, and is not a database table.
+ * browser until the order is placed, and is revalidated against live DB prices & stock.
  */
-export type CartLine = { item_id: number; name: string; price: number; qty: number; is_veg: boolean };
+export type CartLine = {
+  item_id: number;
+  name: string;
+  price: number;
+  qty: number;
+  is_veg: boolean;
+  image_url?: string | null;
+};
+
+export type LiveCatalogItem = {
+  item_id: number;
+  item_name: string;
+  price: number;
+  is_veg: boolean;
+  is_available: boolean;
+  daily_stock: number | null;
+  image_url?: string | null;
+};
 
 type Cart = {
   lines: CartLine[];
@@ -15,6 +32,7 @@ type Cart = {
   qtyOf: (id: number) => number;
   add: (l: Omit<CartLine, "qty">, n?: number) => void;
   setQty: (id: number, qty: number) => void;
+  syncCatalog: (liveItems: LiveCatalogItem[]) => string[];
   clear: () => void;
   ready: boolean;
 };
@@ -55,6 +73,41 @@ export function CartProvider({ children, userId }: { children: React.ReactNode; 
     });
   }, []);
 
+  const syncCatalog = useCallback((liveItems: LiveCatalogItem[]) => {
+    const map = new Map(liveItems.map((i) => [i.item_id, i]));
+    const notices: string[] = [];
+
+    setLines((prev) => {
+      const next: CartLine[] = [];
+      for (const l of prev) {
+        const live = map.get(l.item_id);
+        if (!live || !live.is_available || live.daily_stock === 0) {
+          notices.push(`"${l.name}" went out of stock and was removed from your cart.`);
+          continue;
+        }
+        let qty = l.qty;
+        if (live.daily_stock !== null && qty > live.daily_stock) {
+          qty = live.daily_stock;
+          notices.push(`"${live.item_name}" quantity was adjusted to ${qty} (only ${live.daily_stock} left).`);
+        }
+        if (Number(live.price) !== Number(l.price)) {
+          notices.push(`"${live.item_name}" price updated from ₹${l.price} to ₹${live.price}.`);
+        }
+        next.push({
+          item_id: l.item_id,
+          name: live.item_name,
+          price: Number(live.price),
+          qty,
+          is_veg: live.is_veg,
+          image_url: live.image_url ?? l.image_url,
+        });
+      }
+      return next;
+    });
+
+    return notices;
+  }, []);
+
   const value = useMemo<Cart>(
     () => ({
       lines,
@@ -64,9 +117,10 @@ export function CartProvider({ children, userId }: { children: React.ReactNode; 
       qtyOf: (id) => lines.find((l) => l.item_id === id)?.qty ?? 0,
       add,
       setQty,
+      syncCatalog,
       clear: () => setLines([]),
     }),
-    [lines, ready, add, setQty],
+    [lines, ready, add, setQty, syncCatalog],
   );
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
@@ -78,7 +132,14 @@ export function useCart() {
   return c;
 }
 
-export type MenuItemLite = { item_id: number; item_name: string; price: number; is_veg: boolean; is_available: boolean };
+export type MenuItemLite = {
+  item_id: number;
+  item_name: string;
+  price: number;
+  is_veg: boolean;
+  is_available: boolean;
+  image_url?: string | null;
+};
 
 /** "ADD" button that becomes a − 1 + stepper, as in the wireframes */
 export function AddButton({ item, wide }: { item: MenuItemLite; wide?: boolean }) {
@@ -89,7 +150,7 @@ export function AddButton({ item, wide }: { item: MenuItemLite; wide?: boolean }
     return (
       <button
         type="button"
-        onClick={() => cart.add({ item_id: item.item_id, name: item.item_name, price: item.price, is_veg: item.is_veg })}
+        onClick={() => cart.add({ item_id: item.item_id, name: item.item_name, price: item.price, is_veg: item.is_veg, image_url: item.image_url })}
         className={`h-7 rounded-[8px] border border-brand bg-white text-[13px] font-bold text-brand hover:bg-brand-soft ${wide ? "w-[84px]" : "w-[70px]"}`}
       >
         ADD

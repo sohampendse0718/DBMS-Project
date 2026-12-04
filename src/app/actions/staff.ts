@@ -102,23 +102,37 @@ export async function saveItem(_: FormState, form: FormData): Promise<FormState>
   const category = Number(form.get("category_id"));
   const isVeg = form.get("is_veg") === "true";
   const available = form.get("is_available") === "on";
+  const rawStock = String(form.get("daily_stock") ?? "").trim();
+  const dailyStock = rawStock === "" ? null : Number(rawStock);
+  const prepMins = Number(form.get("prep_mins") ?? 5) || 5;
+  const imageUrl = String(form.get("image_url") ?? "").trim().slice(0, 255) || null;
 
   if (!name) return { error: "Enter the item name." };
   if (name.length > 80) return { error: "Item name must be 80 characters or fewer." };
   if (description && description.length > 200) return { error: "Description must be 200 characters or fewer." };
   if (!Number.isFinite(price) || price <= 0 || price > 99999.99) return { error: "Enter a price greater than 0." };
   if (!category) return { error: "Choose a category." };
+  if (dailyStock !== null && (!Number.isInteger(dailyStock) || dailyStock < 0 || dailyStock > 10000)) {
+    return { error: "Daily stock must be blank (unlimited) or a whole number 0–10000." };
+  }
+  if (!Number.isInteger(prepMins) || prepMins < 1 || prepMins > 120) {
+    return { error: "Prep time must be between 1 and 120 minutes." };
+  }
 
   try {
     if (id)
       await sql(
-        `UPDATE menu_item SET item_name = $1, description = $2, price = $3, is_veg = $4, is_available = $5, category_id = $6 WHERE item_id = $7`,
-        [name, description, price.toFixed(2), isVeg, available, category, id],
+        `UPDATE menu_item
+            SET item_name = $1, description = $2, price = $3, is_veg = $4,
+                is_available = $5, category_id = $6, daily_stock = $7, prep_mins = $8, image_url = $9
+          WHERE item_id = $10`,
+        [name, description, price.toFixed(2), isVeg, available, category, dailyStock, prepMins, imageUrl, id],
       );
     else
       await sql(
-        `INSERT INTO menu_item (item_name, description, price, is_veg, is_available, category_id) VALUES ($1, $2, $3, $4, $5, $6)`,
-        [name, description, price.toFixed(2), isVeg, available, category],
+        `INSERT INTO menu_item (item_name, description, price, is_veg, is_available, category_id, daily_stock, prep_mins, image_url)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+        [name, description, price.toFixed(2), isVeg, available, category, dailyStock, prepMins, imageUrl],
       );
   } catch (e) {
     return { error: dbMessage(e) };

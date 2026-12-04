@@ -1,9 +1,10 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { requireUser } from "@/lib/auth";
-import { getOrder } from "@/lib/data";
+import { getOrder, getOrderQueueEta } from "@/lib/data";
 import { inr, time12 } from "@/lib/format";
 import ClearCart from "./clear-cart";
+import QrTokenPass from "@/components/qr-token";
 
 function plusMinutes(ts: string, mins: number) {
   const d = new Date(ts.replace(" ", "T") + "Z");
@@ -17,7 +18,8 @@ export default async function PlacedPage({ params }: { params: Promise<{ id: str
   const { id } = await params;
   const o = await getOrder(Number(id) || 0);
   if (!o || o.user_id !== me.user_id) notFound();
-  const ready = o.pickup_time ?? plusMinutes(o.order_time, 10);
+  const eta = await getOrderQueueEta(o.order_id);
+  const ready = o.pickup_time ?? plusMinutes(o.order_time, eta?.estimated_mins ?? 10);
 
   return (
     <div className="flex min-h-screen flex-col px-5 pb-8 pt-16">
@@ -30,10 +32,13 @@ export default async function PlacedPage({ params }: { params: Promise<{ id: str
         <p className="mt-1 text-[14px] text-muted">Show this token at the counter to collect</p>
       </div>
 
-      <div className="mt-7 rounded-[18px] border-[1.5px] border-dashed border-brand bg-brand-soft px-5 py-6 text-center">
+      <div className="mt-7 flex flex-col items-center rounded-[18px] border-[1.5px] border-dashed border-brand bg-brand-soft px-5 py-6 text-center">
         <p className="text-[12px] font-bold tracking-wide text-brand">YOUR TOKEN</p>
         <p className="mt-1 text-[56px] font-bold leading-none tracking-[-1px] text-brand">{o.token_no}</p>
-        <p className="mt-4 text-[12px] text-muted">Order #{o.order_id} · {time12(o.order_time)}</p>
+        <div className="mt-4">
+          <QrTokenPass tokenNo={o.token_no} orderId={o.order_id} />
+        </div>
+        <p className="mt-3 text-[12px] text-muted">Order #{o.order_id} · {time12(o.order_time)}</p>
       </div>
 
       <dl className="mt-5 flex flex-col gap-3 rounded-[14px] bg-lane p-4 text-[13px]">

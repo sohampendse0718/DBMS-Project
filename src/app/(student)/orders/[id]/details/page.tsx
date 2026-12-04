@@ -6,6 +6,8 @@ import { inr, relDateTime, time12 } from "@/lib/format";
 import { Flash, FoodThumb, StatusPill } from "@/components/ui";
 import { MobileHeader } from "@/components/shells";
 import { SubmitButton } from "@/components/client";
+import QrTokenPass from "@/components/qr-token";
+import ReorderButton from "@/components/reorder-button";
 import { cancelOrder } from "@/app/actions/student";
 
 // 12 Order Details + 13 Cancel Order – Confirm (UC09 / FR9)
@@ -30,15 +32,14 @@ export default async function OrderDetailsPage({
       <div className="flex flex-col gap-4 px-5">
         <Flash error={sp.e} ok={sp.ok === "cancelled" ? "Your order was cancelled." : undefined} />
 
-        <div className="card p-4">
-          <div className="flex items-center justify-between">
-            <div>
-              <p className="text-[12px] text-muted">Token</p>
-              <p className="text-[24px] font-bold text-brand">{o.token_no}</p>
-            </div>
-            <StatusPill status={o.status} />
+        <div className="card flex items-center justify-between gap-3 p-4">
+          <div>
+            <p className="text-[12px] text-muted">Token</p>
+            <p className="text-[28px] font-bold text-brand">{o.token_no}</p>
+            <div className="mt-2"><StatusPill status={o.status} /></div>
+            <p className="mt-2 text-[12px] text-muted">{relDateTime(o.order_time)}</p>
           </div>
-          <p className="mt-1 text-[12px] text-muted">{relDateTime(o.order_time)}</p>
+          <QrTokenPass tokenNo={o.token_no} orderId={o.order_id} />
         </div>
 
         <section className="card p-4">
@@ -55,6 +56,7 @@ export default async function OrderDetailsPage({
           </ul>
           <dl className="mt-4 flex flex-col gap-2 border-t border-line pt-3 text-[13px]">
             <div className="flex justify-between"><dt className="text-muted">Pickup time</dt><dd>{o.pickup_time ? time12(o.pickup_time) : "ASAP"}</dd></div>
+            {o.special_note && <div className="flex justify-between gap-4"><dt className="text-muted">Kitchen note</dt><dd className="text-right font-medium">{o.special_note}</dd></div>}
             <div className="flex justify-between">
               <dt className="text-muted">Payment</dt>
               <dd>{o.payment_status === "PAID" ? "Paid at Counter" : "Unpaid · Pay at Counter"}</dd>
@@ -70,6 +72,12 @@ export default async function OrderDetailsPage({
           </>
         ) : (
           o.status !== "CANCELLED" && <p className="text-center text-[12px] text-muted">Orders can only be cancelled while Pending.</p>
+        )}
+        {!canCancel && (
+          <ReorderButton
+            itemIds={lines.map((l) => l.item_id)}
+            quantities={Object.fromEntries(lines.map((l) => [l.item_id, l.quantity]))}
+          />
         )}
         <p className="text-center text-[12px] text-muted">Need help? Contact the canteen counter</p>
       </div>
